@@ -415,10 +415,10 @@ public class MainActivity extends Activity {
         });
         c.addView(change);
         final EditText pe = jg ? edit(patient, "例：佐倉　花子") : null;
-        final String[] months = new String[5];
+        final String[] months = new String[8];
         java.util.Calendar cal = java.util.Calendar.getInstance();
         cal.add(java.util.Calendar.MONTH, 1);
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 8; i++) {
             months[i] = cal.get(java.util.Calendar.YEAR) + "年" + (cal.get(java.util.Calendar.MONTH) + 1) + "月";
             cal.add(java.util.Calendar.MONTH, -1);
         }
