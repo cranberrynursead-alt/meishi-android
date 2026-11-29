@@ -347,10 +347,10 @@ public class MainActivity extends Activity {
         Button tJogen = btn("上限管理表", jg);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         tl.setMargins(0, 0, dp(6), 0);
-        tabs.addView(tCard, tl);
+        tabs.addView(tJogen, tl);
         LinearLayout.LayoutParams tr = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         tr.setMargins(dp(6), 0, 0, 0);
-        tabs.addView(tJogen, tr);
+        tabs.addView(tCard, tr);
         box.addView(tabs, lp(10));
         tCard.setOnClickListener(new View.OnClickListener() {
             @Override
