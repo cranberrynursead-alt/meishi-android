@@ -853,13 +853,10 @@ public class MainActivity extends Activity {
         if (!jg) {
             greetBox = new CheckBox(this);
             greetBox.setChecked(true);
-            boolean admin = prefs.getString("name", "").contains("早瀬");
-            greetBox.setEnabled(admin);
-            greetBox.setText(admin ? "挨拶メール（最新の空き状況つき）を送る　※メールアドレスがある場合のみ"
-                    : "挨拶メール（最新の空き状況つき）を送ります　※メールアドレスがある場合のみ");
+            greetBox.setText("挨拶メール（最新の空き状況つき）を送る　※メールアドレスがある場合のみ");
             greetBox.setTextSize(15);
             greetBox.setTextColor(INK);
-            c.addView(greetBox, lp(10));
+            if (prefs.getString("name", "").contains("早瀬")) c.addView(greetBox, lp(10));
         }
 
         Button ok = btn("この内容で登録", true);
