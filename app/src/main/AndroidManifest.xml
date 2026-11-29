@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- CAMERA権限は宣言しない（宣言すると標準カメラ呼び出しに許可が必要になるため） -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <queries>
         <intent>
@@ -29,6 +31,10 @@
             android:authorities="jp.cranberry.meishi.photo"
             android:exported="false"
             android:grantUriPermissions="true" />
+        <service
+            android:name=".Api$SendJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver
             android:name=".Updater"
             android:exported="false" />
