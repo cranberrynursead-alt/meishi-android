@@ -46,8 +46,21 @@ public class MainActivity extends Activity {
             WARN_BG = 0xFFFFF3CD, WARN = 0xFF8A6100, BAD = 0xFFC9342B;
     private static final String[] SCENES = {"営業訪問", "担当者会議", "カンファレンス", "研修・勉強会", "来所", "その他"};
     private static final Map<String, String> FIELDS = new LinkedHashMap<>();
+    private static final Map<String, String> JFIELDS = new LinkedHashMap<>();
 
     static {
+        JFIELDS.put("patient", "利用者名");
+        JFIELDS.put("kind", "種別（指定難病／小児慢性／自立支援医療（精神通院）／特定疾患）");
+        JFIELDS.put("holder", "管理表の受給者氏名");
+        JFIELDS.put("futansha", "公費負担者番号");
+        JFIELDS.put("jukyusha", "受給者番号");
+        JFIELDS.put("limit", "自己負担上限月額");
+        JFIELDS.put("month", "対象年月");
+        JFIELDS.put("cumulative", "当月の累積額");
+        JFIELDS.put("reached", "上限到達（済／未）");
+        JFIELDS.put("reachedDate", "上限到達日");
+        JFIELDS.put("ours", "当ステーションの記載");
+        JFIELDS.put("details", "明細");
         FIELDS.put("name", "氏名");
         FIELDS.put("kana", "ふりがな");
         FIELDS.put("company", "会社・事業所名");
@@ -72,6 +85,11 @@ public class MainActivity extends Activity {
     private boolean busy;
     private final Map<String, EditText> edits = new LinkedHashMap<>();
     private EditText memoEdit;
+    private String patient = "";
+
+    private boolean jogen() {
+        return "jogen".equals(prefs.getString("mode", "card"));
+    }
 
     @Override
     protected void onCreate(Bundle b) {
@@ -321,7 +339,33 @@ public class MainActivity extends Activity {
 
     // ---------- ホーム ----------
     private void showHome() {
-        reset("名刺登録");
+        final boolean jg = jogen();
+        reset(jg ? "上限管理表の登録" : "名刺登録");
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        Button tCard = btn("名刺", !jg);
+        Button tJogen = btn("上限管理表", jg);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tl.setMargins(0, 0, dp(6), 0);
+        tabs.addView(tCard, tl);
+        LinearLayout.LayoutParams tr = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tr.setMargins(dp(6), 0, 0, 0);
+        tabs.addView(tJogen, tr);
+        box.addView(tabs, lp(10));
+        tCard.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                prefs.edit().putString("mode", "card").apply();
+                showHome();
+            }
+        });
+        tJogen.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                prefs.edit().putString("mode", "jogen").apply();
+                showHome();
+            }
+        });
         imageB64 = null;
         preview = null;
         imageBackB64 = null;
@@ -338,7 +382,12 @@ public class MainActivity extends Activity {
             }
         });
         c.addView(change);
-        label(c, "取得場面");
+        final EditText pe = jg ? edit(patient, "例：佐倉　花子") : null;
+        if (jg) {
+            label(c, "利用者名（必須）");
+            c.addView(pe);
+        }
+        if (!jg) label(c, "取得場面");
         final Spinner sp = new Spinner(this);
         ArrayAdapter<String> ad = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, SCENES);
         sp.setAdapter(ad);
@@ -354,14 +403,15 @@ public class MainActivity extends Activity {
             public void onNothingSelected(android.widget.AdapterView<?> parent) {
             }
         });
-        c.addView(sp);
+        if (!jg) c.addView(sp);
 
-        Button cam = btn("名刺を撮影する", true);
+        Button cam = btn(jg ? "上限管理表を撮影する" : "名刺を撮影する", true);
         cam.setTextSize(20);
         box.addView(cam, lp(20));
         cam.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (jg && !takePatient(pe)) return;
                 openCamera();
             }
         });
@@ -370,6 +420,7 @@ public class MainActivity extends Activity {
         pick.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (jg && !takePatient(pe)) return;
                 Intent it = new Intent(Intent.ACTION_GET_CONTENT);
                 it.setType("image/*");
                 try {
@@ -379,8 +430,19 @@ public class MainActivity extends Activity {
                 }
             }
         });
-        box.addView(tv("名刺は明るい場所で、机に置いて真上から撮るときれいに読み取れます。", 14, false, MUTED), lp(14));
+        box.addView(tv(jg ? "当月の記載があるページを、明るい場所で真上から、文字がはっきり読めるように撮ってください。"
+                : "名刺は明るい場所で、机に置いて真上から撮るときれいに読み取れます。", 14, false, MUTED), lp(14));
         addMsg();
+    }
+
+    private boolean takePatient(EditText pe) {
+        String p = pe == null ? "" : pe.getText().toString().trim();
+        if (p.isEmpty()) {
+            say("先に利用者名を入力してください", BAD);
+            return false;
+        }
+        patient = p;
+        return true;
     }
 
     private void openCamera() {
@@ -498,7 +560,8 @@ public class MainActivity extends Activity {
         o.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(raw, 0, raw.length, o);
         int s = 1;
-        while (Math.max(o.outWidth, o.outHeight) / (s * 2) >= MAX_PX) s *= 2;
+        final int maxPx = jogen() ? 2200 : MAX_PX;
+        while (Math.max(o.outWidth, o.outHeight) / (s * 2) >= maxPx) s *= 2;
         BitmapFactory.Options o2 = new BitmapFactory.Options();
         o2.inSampleSize = s;
         Bitmap bm = BitmapFactory.decodeByteArray(raw, 0, raw.length, o2);
@@ -512,7 +575,7 @@ public class MainActivity extends Activity {
             else if (ori == ExifInterface.ORIENTATION_ROTATE_270) rot = 270;
         } catch (Exception ignored) {
         }
-        float sc = Math.min(1f, (float) MAX_PX / Math.max(bm.getWidth(), bm.getHeight()));
+        float sc = Math.min(1f, (float) maxPx / Math.max(bm.getWidth(), bm.getHeight()));
         Matrix m = new Matrix();
         m.postScale(sc, sc);
         if (rot != 0) m.postRotate(rot);
@@ -525,13 +588,15 @@ public class MainActivity extends Activity {
 
     // ---------- 裏面の確認 ----------
     private void showSideChoice() {
-        reset("裏面はありますか？");
-        box.addView(tv("裏面に情報（英語表記・携帯番号・別の住所など）がある名刺は、裏面も撮影してください。", 14, false, MUTED), lp(6));
+        final boolean jg = jogen();
+        reset(jg ? "続きのページはありますか？" : "裏面はありますか？");
+        box.addView(tv(jg ? "受給者番号などが載っている面と当月の記載がある面が別のときは、もう1枚撮影してください。"
+                : "裏面に情報（英語表記・携帯番号・別の住所など）がある名刺は、裏面も撮影してください。", 14, false, MUTED), lp(6));
         ImageView iv = new ImageView(this);
         iv.setImageBitmap(preview);
         iv.setAdjustViewBounds(true);
         box.addView(iv, lp(10));
-        Button back = btn("裏面も撮影する", true);
+        Button back = btn(jg ? "もう1枚撮影する" : "裏面も撮影する", true);
         box.addView(back, lp(16));
         back.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -540,7 +605,7 @@ public class MainActivity extends Activity {
                 openCamera();
             }
         });
-        Button pickBack = btn("裏面を撮影済みの画像から選ぶ", false);
+        Button pickBack = btn(jg ? "もう1枚を撮影済みの画像から選ぶ" : "裏面を撮影済みの画像から選ぶ", false);
         box.addView(pickBack, lp(10));
         pickBack.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -556,7 +621,7 @@ public class MainActivity extends Activity {
                 }
             }
         });
-        Button frontOnly = btn("表面だけで読み取る", false);
+        Button frontOnly = btn(jg ? "この1枚で読み取る" : "表面だけで読み取る", false);
         box.addView(frontOnly, lp(10));
         frontOnly.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -577,13 +642,14 @@ public class MainActivity extends Activity {
         box.addView(iv, lp(12));
         addBackPreview();
         addMsg();
-        say("名刺を読み取っています（10秒ほどかかります）", MUTED);
+        say(jogen() ? "上限管理表を読み取っています（20秒ほどかかります）" : "名刺を読み取っています（10秒ほどかかります）", MUTED);
         new Thread(new Runnable() {
             @Override
             public void run() {
                 JSONObject r;
                 try {
-                    JSONObject o = base("extract");
+                    JSONObject o = base(jogen() ? "jogenExtract" : "extract");
+                    o.put("patient", patient);
                     o.put("image", imageB64);
                     if (imageBackB64 != null) o.put("imageBack", imageBackB64);
                     o.put("mime", "image/jpeg");
@@ -630,7 +696,7 @@ public class MainActivity extends Activity {
 
     private void addBackPreview() {
         if (previewBack == null) return;
-        box.addView(tv("裏面", 13, false, MUTED), lp(8));
+        box.addView(tv(jogen() ? "2枚目" : "裏面", 13, false, MUTED), lp(8));
         ImageView ib = new ImageView(this);
         ib.setImageBitmap(previewBack);
         ib.setAdjustViewBounds(true);
@@ -648,9 +714,13 @@ public class MainActivity extends Activity {
         box.addView(iv, lp(10));
         addBackPreview();
 
+        final boolean jg = jogen();
+        if (jg && d.optString("patient", "").isEmpty()) {
+            try { d.put("patient", patient); } catch (Exception ignored) { }
+        }
         JSONArray dup = d.optJSONArray("duplicates");
         if (dup != null && dup.length() > 0) {
-            StringBuilder sb = new StringBuilder("登録済みの可能性があります");
+            StringBuilder sb = new StringBuilder(jg ? "同じ利用者・同じ月の登録があります（最新の記載なら、そのまま登録してください）" : "登録済みの可能性があります");
             for (int i = 0; i < dup.length(); i++) {
                 JSONObject h = dup.optJSONObject(i);
                 if (h == null) continue;
@@ -667,15 +737,19 @@ public class MainActivity extends Activity {
         }
 
         LinearLayout c = card();
-        for (Map.Entry<String, String> f : FIELDS.entrySet()) {
+        for (Map.Entry<String, String> f : (jg ? JFIELDS : FIELDS).entrySet()) {
             label(c, f.getValue());
             EditText e = edit(d.optString(f.getKey(), ""), "");
+            if (f.getKey().equals("details")) {
+                e.setSingleLine(false);
+                e.setMinLines(3);
+            }
             if (f.getKey().equals("email")) e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
             if (f.getKey().equals("tel") || f.getKey().equals("mobile") || f.getKey().equals("fax")) e.setInputType(InputType.TYPE_CLASS_PHONE);
             c.addView(e);
             edits.put(f.getKey(), e);
         }
-        label(c, "メモ（どこで会ったか、要件など）");
+        label(c, jg ? "メモ" : "メモ（どこで会ったか、要件など）");
         memoEdit = edit("", "");
         memoEdit.setSingleLine(false);
         memoEdit.setMinLines(2);
@@ -713,7 +787,12 @@ public class MainActivity extends Activity {
                 d.put("registrant", prefs.getString("name", ""));
                 int sc = prefs.getInt("scene", 0);
                 d.put("scene", SCENES[sc >= 0 && sc < SCENES.length ? sc : 0]);
-                if (d.optString("name").isEmpty() && d.optString("company").isEmpty()) {
+                if (jogen()) {
+                    if (d.optString("patient").isEmpty()) {
+                        say("利用者名を入力してください", BAD);
+                        return;
+                    }
+                } else if (d.optString("name").isEmpty() && d.optString("company").isEmpty()) {
                     say("氏名か会社名のどちらかは入力してください", BAD);
                     return;
                 }
@@ -732,7 +811,7 @@ public class MainActivity extends Activity {
             public void run() {
                 JSONObject r;
                 try {
-                    JSONObject o = base("save");
+                    JSONObject o = base(jogen() ? "jogenSave" : "save");
                     o.put("data", pending);
                     o.put("image", imageB64);
                     if (imageBackB64 != null) o.put("imageBack", imageBackB64);
@@ -755,10 +834,22 @@ public class MainActivity extends Activity {
     }
 
     private void showDone(JSONObject d) {
-        String who = d == null ? "" : (d.optString("company") + "　" + d.optString("name")).trim();
+        String who = d == null ? "" : jogen() ? (d.optString("patient") + "様　" + d.optString("month")).trim()
+                : (d.optString("company") + "　" + d.optString("name")).trim();
         pending = null;
         reset("登録しました");
         box.addView(tv(who, 17, false, INK), lp(10));
+        if (!jogen()) {
+            TextView w = tv("台帳と画像の保存が完了しました。この名刺は廃棄してかまいません（破いて捨ててください）。", 15, true, 0xFF1E6B3A);
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(dp(8));
+            g.setColor(0xFFE6F4EA);
+            w.setBackground(g);
+            w.setPadding(dp(10), dp(8), dp(10), dp(8));
+            box.addView(w, lp(10));
+        } else {
+            box.addView(tv("上限管理表は利用者様の原本です。撮影後は必ずお返しください。", 15, true, WARN), lp(10));
+        }
         Button next = btn("続けて撮影する", true);
         box.addView(next, lp(20));
         next.setOnClickListener(new View.OnClickListener() {
