@@ -55,7 +55,7 @@ public class MainActivity extends Activity {
         JFIELDS.put("futansha", "公費負担者番号");
         JFIELDS.put("jukyusha", "受給者番号");
         JFIELDS.put("limit", "自己負担上限月額");
-        JFIELDS.put("month", "対象年月");
+        JFIELDS.put("month", "利用月");
         JFIELDS.put("cumulative", "当月の累積額");
         JFIELDS.put("reached", "上限到達（済／未）");
         JFIELDS.put("reachedDate", "上限到達日");
@@ -86,6 +86,7 @@ public class MainActivity extends Activity {
     private final Map<String, EditText> edits = new LinkedHashMap<>();
     private EditText memoEdit;
     private String patient = "";
+    private String jmonth = "";
     private volatile boolean cancelWait;
     private boolean queued;
 
@@ -414,9 +415,22 @@ public class MainActivity extends Activity {
         });
         c.addView(change);
         final EditText pe = jg ? edit(patient, "例：佐倉　花子") : null;
+        final String[] months = new String[5];
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.add(java.util.Calendar.MONTH, 1);
+        for (int i = 0; i < 5; i++) {
+            months[i] = cal.get(java.util.Calendar.YEAR) + "年" + (cal.get(java.util.Calendar.MONTH) + 1) + "月";
+            cal.add(java.util.Calendar.MONTH, -1);
+        }
+        final Spinner ms = jg ? new Spinner(this) : null;
         if (jg) {
             label(c, "利用者名（必須）");
             c.addView(pe);
+            label(c, "利用月");
+            ms.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, months));
+            int mi = java.util.Arrays.asList(months).indexOf(jmonth);
+            ms.setSelection(mi >= 0 ? mi : 1);
+            c.addView(ms);
         }
         if (!jg) label(c, "取得場面");
         final Spinner sp = new Spinner(this);
@@ -442,7 +456,7 @@ public class MainActivity extends Activity {
         cam.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (jg && !takePatient(pe)) return;
+                if (jg && !takePatient(pe, ms)) return;
                 openCamera();
             }
         });
@@ -451,7 +465,7 @@ public class MainActivity extends Activity {
         pick.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (jg && !takePatient(pe)) return;
+                if (jg && !takePatient(pe, ms)) return;
                 Intent it = new Intent(Intent.ACTION_GET_CONTENT);
                 it.setType("image/*");
                 try {
@@ -480,13 +494,14 @@ public class MainActivity extends Activity {
         addMsg();
     }
 
-    private boolean takePatient(EditText pe) {
+    private boolean takePatient(EditText pe, Spinner ms) {
         String p = pe == null ? "" : pe.getText().toString().trim();
         if (p.isEmpty()) {
             say("先に利用者名を入力してください", BAD);
             return false;
         }
         patient = p;
+        jmonth = ms == null || ms.getSelectedItem() == null ? "" : ms.getSelectedItem().toString();
         return true;
     }
 
@@ -707,6 +722,7 @@ public class MainActivity extends Activity {
                 try {
                     JSONObject o = base(jogen() ? "jogenExtract" : "extract");
                     o.put("patient", patient);
+                    o.put("month", jmonth);
                     o.put("image", imageB64);
                     if (imageBackB64 != null) o.put("imageBack", imageBackB64);
                     o.put("mime", "image/jpeg");
@@ -790,6 +806,9 @@ public class MainActivity extends Activity {
         final boolean jg = jogen();
         if (jg && d.optString("patient", "").isEmpty()) {
             try { d.put("patient", patient); } catch (Exception ignored) { }
+        }
+        if (jg && !jmonth.isEmpty()) {
+            try { d.put("month", jmonth); } catch (Exception ignored) { }
         }
         JSONArray dup = d.optJSONArray("duplicates");
         if (dup != null && dup.length() > 0) {
