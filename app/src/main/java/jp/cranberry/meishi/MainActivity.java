@@ -86,6 +86,8 @@ public class MainActivity extends Activity {
     private final Map<String, EditText> edits = new LinkedHashMap<>();
     private EditText memoEdit;
     private String patient = "";
+    private volatile boolean cancelWait;
+    private boolean queued;
 
     private boolean jogen() {
         return "jogen".equals(prefs.getString("mode", "card"));
@@ -115,6 +117,35 @@ public class MainActivity extends Activity {
         super.onResume();
         if (!updateAsked) checkUpdateDialog();
         sendHello();
+        flushOutbox();
+    }
+
+    /** 送信待ちがあれば送る */
+    private void flushOutbox() {
+        if (Api.Outbox.count(this) == 0) return;
+        Api.Outbox.schedule(this);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final int[] r = Api.Outbox.flush(getApplicationContext());
+                if (r[0] > 0) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            android.widget.Toast.makeText(MainActivity.this, "送信待ちの" + r[0] + "件を登録しました", android.widget.Toast.LENGTH_LONG).show();
+                            if (!busy && msg != null && pending == null && edits.isEmpty() && imageB64 == null) showHome();
+                        }
+                    });
+                }
+            }
+        }).start();
+    }
+
+    private void sleepQuiet(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException ignored) {
+        }
     }
 
     private boolean helloSent;
@@ -432,6 +463,20 @@ public class MainActivity extends Activity {
         });
         box.addView(tv(jg ? "当月の記載があるページを、明るい場所で真上から、文字がはっきり読めるように撮ってください。"
                 : "名刺は明るい場所で、机に置いて真上から撮るときれいに読み取れます。", 14, false, MUTED), lp(14));
+        int wait = Api.Outbox.count(this), ng = Api.Outbox.failedCount(this);
+        if (wait > 0) box.addView(tv("送信待ち " + wait + "件（回線がつながると自動で登録します）", 15, true, WARN), lp(14));
+        if (ng > 0) {
+            TextView f = tv("登録できなかったもの " + ng + "件　→ ここを押して再送", 15, true, BAD);
+            f.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Api.Outbox.retryFailed(MainActivity.this);
+                    flushOutbox();
+                    showHome();
+                }
+            });
+            box.addView(f, lp(10));
+        }
         addMsg();
     }
 
@@ -642,7 +687,19 @@ public class MainActivity extends Activity {
         box.addView(iv, lp(12));
         addBackPreview();
         addMsg();
-        say(jogen() ? "上限管理表を読み取っています（20秒ほどかかります）" : "名刺を読み取っています（10秒ほどかかります）", MUTED);
+        Button stop = btn("やめて最初に戻る", false);
+        box.addView(stop, lp(12));
+        stop.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                cancelWait = true;
+                busy = false;
+                showHome();
+            }
+        });
+        cancelWait = false;
+        final String reading = jogen() ? "上限管理表を読み取っています（20秒ほどかかります）" : "名刺を読み取っています（10秒ほどかかります）";
+        say(reading, MUTED);
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -653,10 +710,26 @@ public class MainActivity extends Activity {
                     o.put("image", imageB64);
                     if (imageBackB64 != null) o.put("imageBack", imageBackB64);
                     o.put("mime", "image/jpeg");
-                    r = Api.post(o);
+                    while (true) {
+                        if (cancelWait) return;
+                        if (!Api.online(MainActivity.this)) {
+                            say("回線がつながっていません。つながると自動で読み取りを再開します。", WARN);
+                            sleepQuiet(3000);
+                            continue;
+                        }
+                        say(reading, MUTED);
+                        r = Api.post(o);
+                        if (r.optBoolean("net")) {
+                            say("回線が不安定です。つながり次第、自動でやり直します。", WARN);
+                            sleepQuiet(5000);
+                            continue;
+                        }
+                        break;
+                    }
                 } catch (Exception e) {
                     r = new JSONObject();
                 }
+                if (cancelWait) return;
                 final JSONObject res = r;
                 runOnUiThread(new Runnable() {
                     @Override
@@ -810,21 +883,29 @@ public class MainActivity extends Activity {
             @Override
             public void run() {
                 JSONObject r;
+                boolean q = false;
                 try {
                     JSONObject o = base(jogen() ? "jogenSave" : "save");
                     o.put("data", pending);
                     o.put("image", imageB64);
                     if (imageBackB64 != null) o.put("imageBack", imageBackB64);
                     o.put("mime", "image/jpeg");
-                    r = Api.post(o);
+                    r = Api.online(MainActivity.this) ? Api.post(o) : null;
+                    if (r == null || r.optBoolean("net")) {
+                        Api.Outbox.add(getApplicationContext(), o);
+                        q = true;
+                        r = new JSONObject().put("ok", true);
+                    }
                 } catch (Exception e) {
                     r = new JSONObject();
                 }
                 final JSONObject res = r;
+                final boolean wasQueued = q;
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
                         busy = false;
+                        queued = wasQueued;
                         if (res.optBoolean("ok")) showDone(pending);
                         else failed(res.optString("error", "登録に失敗しました"), false);
                     }
@@ -837,9 +918,14 @@ public class MainActivity extends Activity {
         String who = d == null ? "" : jogen() ? (d.optString("patient") + "様　" + d.optString("month")).trim()
                 : (d.optString("company") + "　" + d.optString("name")).trim();
         pending = null;
-        reset("登録しました");
+        final boolean q = queued;
+        queued = false;
+        reset(q ? "送信待ちにしました" : "登録しました");
         box.addView(tv(who, 17, false, INK), lp(10));
-        if (!jogen()) {
+        if (q) {
+            box.addView(tv(jogen() ? "回線が不安定なため、スマホ内に保存しました。回線がつながると自動で登録します（アプリを閉じても大丈夫です）。上限管理表の原本はお返しください。"
+                    : "回線が不安定なため、スマホ内に保存しました。回線がつながると自動で登録します（アプリを閉じても大丈夫です）。登録が終わるまで名刺は捨てずに保管してください。", 15, true, WARN), lp(10));
+        } else if (!jogen()) {
             TextView w = tv("台帳と画像の保存が完了しました。この名刺は廃棄してかまいません（破いて捨ててください）。", 15, true, 0xFF1E6B3A);
             GradientDrawable g = new GradientDrawable();
             g.setCornerRadius(dp(8));
