@@ -11,7 +11,7 @@
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_app"
-        android:label="名刺登録"
+        android:label="上限・名刺登録"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
             android:name=".MainActivity"
