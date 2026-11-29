@@ -22,6 +22,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -85,6 +86,8 @@ public class MainActivity extends Activity {
     private boolean busy;
     private final Map<String, EditText> edits = new LinkedHashMap<>();
     private EditText memoEdit;
+    private CheckBox greetBox;
+    private String lastGreet = "";
     private String patient = "";
     private String jmonth = "";
     private volatile boolean cancelWait;
@@ -846,6 +849,18 @@ public class MainActivity extends Activity {
         memoEdit.setSingleLine(false);
         memoEdit.setMinLines(2);
         c.addView(memoEdit);
+        greetBox = null;
+        if (!jg) {
+            greetBox = new CheckBox(this);
+            greetBox.setChecked(true);
+            boolean admin = prefs.getString("name", "").contains("早瀬");
+            greetBox.setEnabled(admin);
+            greetBox.setText(admin ? "挨拶メール（最新の空き状況つき）を送る　※メールアドレスがある場合のみ"
+                    : "挨拶メール（最新の空き状況つき）を送ります　※メールアドレスがある場合のみ");
+            greetBox.setTextSize(15);
+            greetBox.setTextColor(INK);
+            c.addView(greetBox, lp(10));
+        }
 
         Button ok = btn("この内容で登録", true);
         box.addView(ok, lp(16));
@@ -876,6 +891,7 @@ public class MainActivity extends Activity {
                 JSONObject d = new JSONObject();
                 for (Map.Entry<String, EditText> e : edits.entrySet()) d.put(e.getKey(), e.getValue().getText().toString().trim());
                 d.put("memo", memoEdit == null ? "" : memoEdit.getText().toString().trim());
+                d.put("greet", greetBox != null && greetBox.isChecked());
                 d.put("registrant", prefs.getString("name", ""));
                 int sc = prefs.getInt("scene", 0);
                 d.put("scene", SCENES[sc >= 0 && sc < SCENES.length ? sc : 0]);
@@ -925,6 +941,7 @@ public class MainActivity extends Activity {
                     public void run() {
                         busy = false;
                         queued = wasQueued;
+                        lastGreet = res.optString("greet", "");
                         if (res.optBoolean("ok")) showDone(pending);
                         else failed(res.optString("error", "登録に失敗しました"), false);
                     }
@@ -941,6 +958,10 @@ public class MainActivity extends Activity {
         queued = false;
         reset(q ? "送信待ちにしました" : "登録しました");
         box.addView(tv(who, 17, false, INK), lp(10));
+        final String gm = lastGreet;
+        lastGreet = "";
+        if (!gm.isEmpty()) box.addView(tv("挨拶メール：" + gm, 15, true, gm.startsWith("送信しました") ? 0xFF1E6B3A : WARN), lp(10));
+        else if (q && d != null && d.optBoolean("greet")) box.addView(tv("挨拶メールは登録と同時に送られます", 14, false, MUTED), lp(10));
         if (q) {
             box.addView(tv(jogen() ? "回線が不安定なため、スマホ内に保存しました。回線がつながると自動で登録します（アプリを閉じても大丈夫です）。上限管理表の原本はお返しください。"
                     : "回線が不安定なため、スマホ内に保存しました。回線がつながると自動で登録します（アプリを閉じても大丈夫です）。登録が終わるまで名刺は捨てずに保管してください。", 15, true, WARN), lp(10));
