@@ -1118,6 +1118,16 @@ public class MainActivity extends Activity {
         } else {
             box.addView(tv("上限管理表は利用者様の原本です。撮影後は必ずお返しください。", 15, true, WARN), lp(10));
         }
+        if (jogen()) {
+            TextView pl = tv("返却前に「月末締め残額算定」のプレートを管理票に挟んでください\n（残額チェック後に他の医療機関が追記すると残額が変わるため、追記時に連絡をもらうためのものです）", 16, true, WARN);
+            GradientDrawable pg = new GradientDrawable();
+            pg.setCornerRadius(dp(8));
+            pg.setColor(WARN_BG);
+            pg.setStroke(dp(2), 0xFFE0A800);
+            pl.setBackground(pg);
+            pl.setPadding(dp(12), dp(10), dp(12), dp(10));
+            box.addView(pl, lp(12));
+        }
         Button next = btn("続けて撮影する", true);
         box.addView(next, lp(20));
         next.setOnClickListener(new View.OnClickListener() {
