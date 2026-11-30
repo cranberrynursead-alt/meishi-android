@@ -794,7 +794,9 @@ public class MainActivity extends Activity {
                     public void run() {
                         busy = false;
                         if (res.optBoolean("ok")) {
-                            showConfirm(res.optJSONObject("data"));
+                            JSONObject dd = res.optJSONObject("data");
+                            if (jogen() && dd != null && dd.optBoolean("noEntry")) showNoEntry(dd);
+                            else showConfirm(dd);
                         } else {
                             failed(res.optString("error", "読み取りに失敗しました"), true);
                         }
@@ -832,6 +834,71 @@ public class MainActivity extends Activity {
         ib.setImageBitmap(previewBack);
         ib.setAdjustViewBounds(true);
         box.addView(ib, lp(4));
+    }
+
+    /** 選んだ利用月の記載がない管理票：記入してから撮り直すよう促す */
+    private void showNoEntry(final JSONObject d) {
+        reset("記載がありません");
+        TextView w = tv(jmonth + "分の記載が見つかりませんでした。\n管理票に" + jmonth + "分（年・月、日付、医療機関名、金額など）を記入してから、撮り直してください。", 16, true, BAD);
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(8));
+        g.setColor(WARN_BG);
+        w.setBackground(g);
+        w.setPadding(dp(12), dp(10), dp(12), dp(10));
+        box.addView(w, lp(10));
+        if (preview != null) {
+            ImageView iv = new ImageView(this);
+            iv.setImageBitmap(preview);
+            iv.setAdjustViewBounds(true);
+            box.addView(iv, lp(12));
+        }
+        Button again = btn("記入したので撮り直す", true);
+        again.setTextSize(19);
+        box.addView(again, lp(16));
+        again.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                imageBackB64 = null;
+                previewBack = null;
+                shootingBack = false;
+                openCamera();
+            }
+        });
+        Button pick = btn("撮影済みの画像から選び直す", false);
+        box.addView(pick, lp(10));
+        pick.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                imageBackB64 = null;
+                previewBack = null;
+                shootingBack = false;
+                Intent it = new Intent(Intent.ACTION_GET_CONTENT);
+                it.setType("image/*");
+                try {
+                    startActivityForResult(it, REQ_PICK);
+                } catch (Exception e) {
+                    say("画像を選ぶアプリが見つかりません", BAD);
+                }
+            }
+        });
+        TextView go = tv("記載はあるので、このまま進む", 14, false, ACCENT);
+        go.setPadding(0, dp(14), 0, dp(4));
+        go.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showConfirm(d);
+            }
+        });
+        box.addView(go, lp(6));
+        Button back = btn("最初に戻る", false);
+        box.addView(back, lp(10));
+        back.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showHome();
+            }
+        });
+        addMsg();
     }
 
     // ---------- 確認・修正 ----------
