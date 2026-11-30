@@ -456,6 +456,15 @@ public class MainActivity extends Activity {
             }
         });
         c.addView(change);
+        TextView swap = tv("使用者を変更する（このスマホを別のスタッフが使うとき）", 14, false, ACCENT);
+        swap.setPadding(0, dp(8), 0, 0);
+        swap.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showChangeUser();
+            }
+        });
+        c.addView(swap);
         final EditText pe = jg ? patientField() : null;
         final String[] months = new String[8];
         java.util.Calendar cal = java.util.Calendar.getInstance();
@@ -533,6 +542,47 @@ public class MainActivity extends Activity {
             });
             box.addView(f, lp(10));
         }
+        addMsg();
+    }
+
+    /** 使用者の変更：登録者の名前を空にして入れ直してもらう（合言葉はそのまま） */
+    private void showChangeUser() {
+        reset("使用者の変更");
+        final String cur = prefs.getString("name", "");
+        LinearLayout c = card();
+        c.addView(tv("現在の使用者：" + cur, 17, true, INK));
+        c.addView(tv("このスマホを別のスタッフが使うときに変更してください。変更すると登録者の名前を入れ直します（合言葉はそのまま使えます）。", 15, false, INK));
+        int wait = Api.Outbox.count(this), ng = Api.Outbox.failedCount(this);
+        if (wait > 0 || ng > 0) {
+            StringBuilder sb = new StringBuilder();
+            if (wait > 0) sb.append("送信待ちが ").append(wait).append("件 あります。");
+            if (ng > 0) sb.append("登録できなかったものが ").append(ng).append("件 あります。");
+            sb.append("\nこれらは前の使用者（").append(cur).append("）の名前のまま送られます。回線がつながる場所で送信が終わってから変更するのがおすすめです。");
+            TextView w = tv(sb.toString(), 15, true, BAD);
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(dp(8));
+            g.setColor(WARN_BG);
+            w.setBackground(g);
+            w.setPadding(dp(12), dp(10), dp(12), dp(10));
+            box.addView(w, lp(12));
+        }
+        Button ok = btn("変更して名前を入れ直す", true);
+        box.addView(ok, lp(16));
+        ok.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                prefs.edit().remove("name").apply();
+                showSetup();
+            }
+        });
+        Button cancel = btn("やめる", false);
+        box.addView(cancel, lp(10));
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showHome();
+            }
+        });
         addMsg();
     }
 
