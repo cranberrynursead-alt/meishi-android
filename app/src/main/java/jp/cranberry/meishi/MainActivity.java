@@ -21,6 +21,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
+import android.widget.AutoCompleteTextView;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -51,10 +52,6 @@ public class MainActivity extends Activity {
 
     static {
         JFIELDS.put("patient", "利用者名");
-        JFIELDS.put("kind", "種別（指定難病／小児慢性／自立支援医療（精神通院）／特定疾患）");
-        JFIELDS.put("holder", "管理表の受給者氏名");
-        JFIELDS.put("futansha", "公費負担者番号");
-        JFIELDS.put("jukyusha", "受給者番号");
         JFIELDS.put("limit", "自己負担上限月額");
         JFIELDS.put("month", "利用月");
         JFIELDS.put("cumulative", "当月の累積額");
@@ -87,6 +84,9 @@ public class MainActivity extends Activity {
     private final Map<String, EditText> edits = new LinkedHashMap<>();
     private EditText memoEdit;
     private CheckBox greetBox;
+    private Spinner kindSpinner;
+    private JSONObject jHidden = new JSONObject();
+    private static final String[] KINDS = {"選択してください", "指定難病", "小児慢性", "自立支援医療（精神通院）", "特定疾患"};
     private String lastGreet = "";
     private String patient = "";
     private String jmonth = "";
@@ -267,6 +267,45 @@ public class MainActivity extends Activity {
         return c;
     }
 
+    /** 利用者名の入力欄（過去に登録した利用者名を候補に出す） */
+    private EditText patientField() {
+        final AutoCompleteTextView e = new AutoCompleteTextView(this);
+        e.setText(patient);
+        e.setHint("例：佐倉　花子");
+        e.setTextSize(17);
+        e.setTextColor(INK);
+        e.setSingleLine(true);
+        e.setThreshold(1);
+        String saved = prefs.getString("jnames", "");
+        if (!saved.isEmpty()) e.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_dropdown_item_1line, saved.split("\n")));
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    JSONObject r = Api.post(base("jogenNames"));
+                    JSONArray a = r.optJSONArray("names");
+                    if (a == null) return;
+                    StringBuilder sb = new StringBuilder();
+                    for (int i = 0; i < a.length(); i++) {
+                        if (i > 0) sb.append("\n");
+                        sb.append(a.optString(i));
+                    }
+                    final String joined = sb.toString();
+                    prefs.edit().putString("jnames", joined).apply();
+                    if (joined.isEmpty()) return;
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            e.setAdapter(new ArrayAdapter<>(MainActivity.this, android.R.layout.simple_dropdown_item_1line, joined.split("\n")));
+                        }
+                    });
+                } catch (Exception ignored) {
+                }
+            }
+        }).start();
+        return e;
+    }
+
     private EditText edit(String value, String hint) {
         EditText e = new EditText(this);
         e.setText(value);
@@ -417,7 +456,7 @@ public class MainActivity extends Activity {
             }
         });
         c.addView(change);
-        final EditText pe = jg ? edit(patient, "例：佐倉　花子") : null;
+        final EditText pe = jg ? patientField() : null;
         final String[] months = new String[8];
         java.util.Calendar cal = java.util.Calendar.getInstance();
         cal.add(java.util.Calendar.MONTH, 1);
@@ -813,6 +852,28 @@ public class MainActivity extends Activity {
         if (jg && !jmonth.isEmpty()) {
             try { d.put("month", jmonth); } catch (Exception ignored) { }
         }
+        jHidden = new JSONObject();
+        if (jg) {
+            try {
+                jHidden.put("holder", d.optString("holder", ""));
+                jHidden.put("futansha", d.optString("futansha", ""));
+                jHidden.put("jukyusha", d.optString("jukyusha", ""));
+            } catch (Exception ignored) { }
+            JSONArray al = d.optJSONArray("alerts");
+            if (al != null && al.length() > 0) {
+                StringBuilder sb = new StringBuilder("利用者の取り違えにご注意ください");
+                for (int i = 0; i < al.length(); i++) sb.append("\n・").append(al.optString(i));
+                TextView w = tv(sb.toString(), 15, true, BAD);
+                GradientDrawable g = new GradientDrawable();
+                g.setCornerRadius(dp(8));
+                g.setColor(WARN_BG);
+                w.setBackground(g);
+                w.setPadding(dp(10), dp(8), dp(10), dp(8));
+                box.addView(w, lp(10));
+            } else if (!d.optString("jukyusha", "").isEmpty() && d.optBoolean("matched")) {
+                box.addView(tv("受給者番号が前回の登録と一致しました（" + d.optString("patient") + "様）", 14, true, 0xFF1E6B3A), lp(10));
+            }
+        }
         JSONArray dup = d.optJSONArray("duplicates");
         if (dup != null && dup.length() > 0) {
             StringBuilder sb = new StringBuilder(jg ? "同じ利用者・同じ月の登録があります（最新の記載なら、そのまま登録してください）" : "登録済みの可能性があります");
@@ -832,6 +893,7 @@ public class MainActivity extends Activity {
         }
 
         LinearLayout c = card();
+        kindSpinner = null;
         for (Map.Entry<String, String> f : (jg ? JFIELDS : FIELDS).entrySet()) {
             label(c, f.getValue());
             EditText e = edit(d.optString(f.getKey(), ""), "");
@@ -843,6 +905,14 @@ public class MainActivity extends Activity {
             if (f.getKey().equals("tel") || f.getKey().equals("mobile") || f.getKey().equals("fax")) e.setInputType(InputType.TYPE_CLASS_PHONE);
             c.addView(e);
             edits.put(f.getKey(), e);
+            if (jg && f.getKey().equals("patient")) {
+                label(c, "種別");
+                kindSpinner = new Spinner(this);
+                kindSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, KINDS));
+                int ki = java.util.Arrays.asList(KINDS).indexOf(d.optString("kind", ""));
+                kindSpinner.setSelection(ki > 0 ? ki : 0);
+                c.addView(kindSpinner);
+            }
         }
         label(c, jg ? "メモ" : "メモ（どこで会ったか、要件など）");
         memoEdit = edit("", "");
@@ -897,6 +967,14 @@ public class MainActivity extends Activity {
                         say("利用者名を入力してください", BAD);
                         return;
                     }
+                    if (kindSpinner == null || kindSpinner.getSelectedItemPosition() <= 0) {
+                        say("種別を選んでください", BAD);
+                        return;
+                    }
+                    d.put("kind", kindSpinner.getSelectedItem().toString());
+                    d.put("holder", jHidden.optString("holder", ""));
+                    d.put("futansha", jHidden.optString("futansha", ""));
+                    d.put("jukyusha", jHidden.optString("jukyusha", ""));
                 } else if (d.optString("name").isEmpty() && d.optString("company").isEmpty()) {
                     say("氏名か会社名のどちらかは入力してください", BAD);
                     return;
