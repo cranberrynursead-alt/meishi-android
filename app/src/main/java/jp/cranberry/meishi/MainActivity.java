@@ -49,6 +49,8 @@ public class MainActivity extends Activity {
     private static final String[] SCENES = {"営業訪問", "担当者会議", "カンファレンス", "研修・勉強会", "来所", "その他"};
     private static final Map<String, String> FIELDS = new LinkedHashMap<>();
     private static final Map<String, String> JFIELDS = new LinkedHashMap<>();
+    private static final Map<String, String> HFIELDS = new LinkedHashMap<>();
+    private static final String[] HTYPES = {"選択してください", "介護保険被保険者証", "介護保険負担割合証", "医療保険証", "公費受給者証", "限度額適用認定証", "その他"};
 
     static {
         JFIELDS.put("patient", "利用者名");
@@ -59,6 +61,14 @@ public class MainActivity extends Activity {
         JFIELDS.put("reachedDate", "上限到達日");
         JFIELDS.put("ours", "当ステーションの記載");
         JFIELDS.put("details", "明細");
+        HFIELDS.put("patient", "利用者名（証の氏名）");
+        HFIELDS.put("insurer", "保険者番号・公費負担者番号");
+        HFIELDS.put("number", "記号・番号（被保険者番号・受給者番号）");
+        HFIELDS.put("ratio", "負担割合");
+        HFIELDS.put("level", "要介護度・区分");
+        HFIELDS.put("validFrom", "有効開始日");
+        HFIELDS.put("validTo", "有効期限");
+        HFIELDS.put("other", "その他の記載");
         FIELDS.put("name", "氏名");
         FIELDS.put("kana", "ふりがな");
         FIELDS.put("company", "会社・事業所名");
@@ -85,6 +95,7 @@ public class MainActivity extends Activity {
     private EditText memoEdit;
     private CheckBox greetBox;
     private Spinner kindSpinner;
+    private Spinner typeSpinner;
     private JSONObject jHidden = new JSONObject();
     private static final String[] KINDS = {"選択してください", "指定難病", "小児慢性", "自立支援医療（精神通院）", "特定疾患"};
     private String lastGreet = "";
@@ -95,6 +106,10 @@ public class MainActivity extends Activity {
 
     private boolean jogen() {
         return "jogen".equals(prefs.getString("mode", "card"));
+    }
+
+    private boolean hoken() {
+        return "hoken".equals(prefs.getString("mode", "card"));
     }
 
     @Override
@@ -414,18 +429,33 @@ public class MainActivity extends Activity {
     // ---------- ホーム ----------
     private void showHome() {
         final boolean jg = jogen();
-        reset(jg ? "上限管理表の登録" : "名刺登録");
+        final boolean hk = hoken();
+        reset(jg ? "上限管理表の登録" : hk ? "保険証等の登録" : "名刺登録");
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
-        Button tCard = btn("名刺", !jg);
+        Button tCard = btn("名刺", !jg && !hk);
         Button tJogen = btn("上限管理表", jg);
+        Button tHoken = btn("保険証等", hk);
+        tCard.setTextSize(14);
+        tJogen.setTextSize(14);
+        tHoken.setTextSize(14);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tl.setMargins(0, 0, dp(6), 0);
+        tl.setMargins(0, 0, dp(4), 0);
         tabs.addView(tJogen, tl);
+        LinearLayout.LayoutParams tm = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tm.setMargins(dp(4), 0, dp(4), 0);
+        tabs.addView(tHoken, tm);
         LinearLayout.LayoutParams tr = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tr.setMargins(dp(6), 0, 0, 0);
+        tr.setMargins(dp(4), 0, 0, 0);
         tabs.addView(tCard, tr);
         box.addView(tabs, lp(10));
+        tHoken.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                prefs.edit().putString("mode", "hoken").apply();
+                showHome();
+            }
+        });
         tCard.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -483,7 +513,7 @@ public class MainActivity extends Activity {
             ms.setSelection(mi >= 0 ? mi : 1);
             c.addView(ms);
         }
-        if (!jg) label(c, "取得場面");
+        if (!jg && !hk) label(c, "取得場面");
         final Spinner sp = new Spinner(this);
         ArrayAdapter<String> ad = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, SCENES);
         sp.setAdapter(ad);
@@ -499,9 +529,9 @@ public class MainActivity extends Activity {
             public void onNothingSelected(android.widget.AdapterView<?> parent) {
             }
         });
-        if (!jg) c.addView(sp);
+        if (!jg && !hk) c.addView(sp);
 
-        Button cam = btn(jg ? "上限管理表を撮影する" : "名刺を撮影する", true);
+        Button cam = btn(jg ? "上限管理表を撮影する" : hk ? "保険証等を撮影する" : "名刺を撮影する", true);
         cam.setTextSize(20);
         box.addView(cam, lp(20));
         cam.setOnClickListener(new View.OnClickListener() {
@@ -527,6 +557,7 @@ public class MainActivity extends Activity {
             }
         });
         box.addView(tv(jg ? "当月の記載があるページを、明るい場所で真上から、文字がはっきり読めるように撮ってください。"
+                : hk ? "介護保険証・負担割合証・医療保険証・公費受給者証・限度額認定証などを1枚ずつ登録します。机に置いて真上から、光が反射しないように撮ってください。利用者名は証から読み取ります。"
                 : "名刺は明るい場所で、机に置いて真上から撮るときれいに読み取れます。", 14, false, MUTED), lp(14));
         int wait = Api.Outbox.count(this), ng = Api.Outbox.failedCount(this);
         if (wait > 0) box.addView(tv("送信待ち " + wait + "件（回線がつながると自動で登録します）", 15, true, WARN), lp(14));
@@ -712,7 +743,7 @@ public class MainActivity extends Activity {
         o.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(raw, 0, raw.length, o);
         int s = 1;
-        final int maxPx = jogen() ? 2200 : MAX_PX;
+        final int maxPx = jogen() || hoken() ? 2200 : MAX_PX;
         while (Math.max(o.outWidth, o.outHeight) / (s * 2) >= maxPx) s *= 2;
         BitmapFactory.Options o2 = new BitmapFactory.Options();
         o2.inSampleSize = s;
@@ -743,6 +774,7 @@ public class MainActivity extends Activity {
         final boolean jg = jogen();
         reset(jg ? "続きのページはありますか？" : "裏面はありますか？");
         box.addView(tv(jg ? "受給者番号などが載っている面と当月の記載がある面が別のときは、もう1枚撮影してください。"
+                : hoken() ? "裏面に記載（住所変更・認定内容・有効期限の延長など）がある証は、裏面も撮影してください。"
                 : "裏面に情報（英語表記・携帯番号・別の住所など）がある名刺は、裏面も撮影してください。", 14, false, MUTED), lp(6));
         ImageView iv = new ImageView(this);
         iv.setImageBitmap(preview);
@@ -805,14 +837,14 @@ public class MainActivity extends Activity {
             }
         });
         cancelWait = false;
-        final String reading = jogen() ? "上限管理表を読み取っています（20秒ほどかかります）" : "名刺を読み取っています（10秒ほどかかります）";
+        final String reading = jogen() ? "上限管理表を読み取っています（20秒ほどかかります）" : hoken() ? "保険証等を読み取っています（15秒ほどかかります）" : "名刺を読み取っています（10秒ほどかかります）";
         say(reading, MUTED);
         new Thread(new Runnable() {
             @Override
             public void run() {
                 JSONObject r;
                 try {
-                    JSONObject o = base(jogen() ? "jogenExtract" : "extract");
+                    JSONObject o = base(jogen() ? "jogenExtract" : hoken() ? "hokenExtract" : "extract");
                     o.put("patient", patient);
                     o.put("month", jmonth);
                     o.put("image", imageB64);
@@ -991,9 +1023,24 @@ public class MainActivity extends Activity {
                 box.addView(tv("受給者番号が前回の登録と一致しました（" + d.optString("patient") + "様）", 14, true, 0xFF1E6B3A), lp(10));
             }
         }
+        final boolean hk = hoken();
+        if (hk) {
+            JSONArray al = d.optJSONArray("alerts");
+            if (al != null && al.length() > 0) {
+                StringBuilder sb = new StringBuilder("前回の登録から変わっている点があります（変更を確認して登録してください）");
+                for (int i = 0; i < al.length(); i++) sb.append("\n・").append(al.optString(i));
+                TextView w = tv(sb.toString(), 15, true, BAD);
+                GradientDrawable g = new GradientDrawable();
+                g.setCornerRadius(dp(8));
+                g.setColor(WARN_BG);
+                w.setBackground(g);
+                w.setPadding(dp(10), dp(8), dp(10), dp(8));
+                box.addView(w, lp(10));
+            }
+        }
         JSONArray dup = d.optJSONArray("duplicates");
         if (dup != null && dup.length() > 0) {
-            StringBuilder sb = new StringBuilder(jg ? "同じ利用者・同じ月の登録があります（最新の記載なら、そのまま登録してください）" : "登録済みの可能性があります");
+            StringBuilder sb = new StringBuilder(jg ? "同じ利用者・同じ月の登録があります（最新の記載なら、そのまま登録してください）" : hk ? "同じ利用者・同じ種類・同じ有効期限の証が登録済みです" : "登録済みの可能性があります");
             for (int i = 0; i < dup.length(); i++) {
                 JSONObject h = dup.optJSONObject(i);
                 if (h == null) continue;
@@ -1011,7 +1058,8 @@ public class MainActivity extends Activity {
 
         LinearLayout c = card();
         kindSpinner = null;
-        for (Map.Entry<String, String> f : (jg ? JFIELDS : FIELDS).entrySet()) {
+        typeSpinner = null;
+        for (Map.Entry<String, String> f : (jg ? JFIELDS : hk ? HFIELDS : FIELDS).entrySet()) {
             label(c, f.getValue());
             EditText e = edit(d.optString(f.getKey(), ""), "");
             if (f.getKey().equals("details")) {
@@ -1030,6 +1078,14 @@ public class MainActivity extends Activity {
                 kindSpinner.setSelection(ki > 0 ? ki : 0);
                 c.addView(kindSpinner);
             }
+            if (hk && f.getKey().equals("patient")) {
+                label(c, "証の種類");
+                typeSpinner = new Spinner(this);
+                typeSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, HTYPES));
+                int ti = java.util.Arrays.asList(HTYPES).indexOf(d.optString("htype", ""));
+                typeSpinner.setSelection(ti > 0 ? ti : 0);
+                c.addView(typeSpinner);
+            }
         }
         label(c, jg ? "メモ" : "メモ（どこで会ったか、要件など）");
         memoEdit = edit("", "");
@@ -1037,7 +1093,7 @@ public class MainActivity extends Activity {
         memoEdit.setMinLines(2);
         c.addView(memoEdit);
         greetBox = null;
-        if (!jg) {
+        if (!jg && !hk) {
             greetBox = new CheckBox(this);
             greetBox.setChecked(true);
             greetBox.setText("挨拶メール（最新の空き状況つき）を送る　※メールアドレスがある場合のみ");
@@ -1092,6 +1148,16 @@ public class MainActivity extends Activity {
                     d.put("holder", jHidden.optString("holder", ""));
                     d.put("futansha", jHidden.optString("futansha", ""));
                     d.put("jukyusha", jHidden.optString("jukyusha", ""));
+                } else if (hoken()) {
+                    if (d.optString("patient").isEmpty()) {
+                        say("利用者名を入力してください", BAD);
+                        return;
+                    }
+                    if (typeSpinner == null || typeSpinner.getSelectedItemPosition() <= 0) {
+                        say("証の種類を選んでください", BAD);
+                        return;
+                    }
+                    d.put("htype", typeSpinner.getSelectedItem().toString());
                 } else if (d.optString("name").isEmpty() && d.optString("company").isEmpty()) {
                     say("氏名か会社名のどちらかは入力してください", BAD);
                     return;
@@ -1112,7 +1178,7 @@ public class MainActivity extends Activity {
                 JSONObject r;
                 boolean q = false;
                 try {
-                    JSONObject o = base(jogen() ? "jogenSave" : "save");
+                    JSONObject o = base(jogen() ? "jogenSave" : hoken() ? "hokenSave" : "save");
                     o.put("data", pending);
                     o.put("image", imageB64);
                     if (imageBackB64 != null) o.put("imageBack", imageBackB64);
@@ -1144,6 +1210,7 @@ public class MainActivity extends Activity {
 
     private void showDone(JSONObject d) {
         String who = d == null ? "" : jogen() ? (d.optString("patient") + "様　" + d.optString("month")).trim()
+                : hoken() ? (d.optString("patient") + "様　" + d.optString("htype")).trim()
                 : (d.optString("company") + "　" + d.optString("name")).trim();
         pending = null;
         final boolean q = queued;
@@ -1155,8 +1222,10 @@ public class MainActivity extends Activity {
         if (!gm.isEmpty()) box.addView(tv("挨拶メール：" + gm, 15, true, gm.startsWith("送信しました") ? 0xFF1E6B3A : WARN), lp(10));
         else if (q && d != null && d.optBoolean("greet")) box.addView(tv("挨拶メールは登録と同時に送られます", 14, false, MUTED), lp(10));
         if (q) {
-            box.addView(tv(jogen() ? "回線が不安定なため、スマホ内に保存しました。回線がつながると自動で登録します（アプリを閉じても大丈夫です）。上限管理表の原本はお返しください。"
+            box.addView(tv(jogen() || hoken() ? "回線が不安定なため、スマホ内に保存しました。回線がつながると自動で登録します（アプリを閉じても大丈夫です）。原本は利用者様にお返しください。"
                     : "回線が不安定なため、スマホ内に保存しました。回線がつながると自動で登録します（アプリを閉じても大丈夫です）。登録が終わるまで名刺は捨てずに保管してください。", 15, true, WARN), lp(10));
+        } else if (hoken()) {
+            box.addView(tv("保険証・受給者証などは利用者様の原本です。撮影後は必ずお返しください。", 15, true, WARN), lp(10));
         } else if (!jogen()) {
             TextView w = tv("台帳と画像の保存が完了しました。この名刺は廃棄してかまいません（破いて捨ててください）。", 15, true, 0xFF1E6B3A);
             GradientDrawable g = new GradientDrawable();
