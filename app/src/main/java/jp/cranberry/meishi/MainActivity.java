@@ -566,9 +566,28 @@ public class MainActivity extends Activity {
 
     private void addAction(LinearLayout v, String label, final String value, final String kind) {
         if (value == null || value.trim().isEmpty()) return;
-        TextView t = tv(label + "　" + value + ("map".equals(kind) ? "　（地図）" : ""), 16, true, ACCENT);
-        t.setPadding(0, dp(6), 0, dp(2));
-        t.setOnClickListener(x -> {
+        String icon = "tel".equals(kind) ? "📞" : "mail".equals(kind) ? "✉️" : "🗺️";
+        String hint = "tel".equals(kind) ? "電話する ›" : "mail".equals(kind) ? "メールを書く ›" : "地図・ナビ ›";
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), dp(8), dp(10), dp(8));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(10));
+        bg.setColor(0xFFFBEFF2);
+        bg.setStroke(dp(1), 0xFFEBC3CE);
+        row.setBackground(bg);
+        TextView ic = tv(icon, 22, false, INK);
+        row.addView(ic, new LinearLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout mid = new LinearLayout(this);
+        mid.setOrientation(LinearLayout.VERTICAL);
+        mid.addView(tv(label, 12, false, MUTED));
+        mid.addView(tv(value, 16, true, INK));
+        row.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView h = tv(hint, 13, true, ACCENT);
+        h.setPadding(dp(6), 0, 0, 0);
+        row.addView(h);
+        row.setOnClickListener(x -> {
             try {
                 Intent it;
                 if ("tel".equals(kind)) it = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + value.replaceAll("[^0-9+]", "")));
@@ -579,7 +598,7 @@ public class MainActivity extends Activity {
                 say("開けるアプリが見つかりません", BAD);
             }
         });
-        v.addView(t);
+        v.addView(row, lp(6));
     }
 
     private void showHome() {
