@@ -427,49 +427,170 @@ public class MainActivity extends Activity {
     }
 
     // ---------- ホーム ----------
+    private boolean contacts() {
+        return "contacts".equals(prefs.getString("mode", "card"));
+    }
+
+    /** 上部のタブ（上限管理表／保険証等／名刺／連絡先） */
+    private void addTabs() {
+        final String cur = prefs.getString("mode", "card");
+        final String[][] t = {{"jogen", "上限管理表"}, {"hoken", "保険証等"}, {"card", "名刺"}, {"contacts", "連絡先"}};
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < t.length; i++) {
+            final String mode = t[i][0];
+            Button b = btn(t[i][1], mode.equals(cur));
+            b.setTextSize(13);
+            b.setPadding(dp(2), b.getPaddingTop(), dp(2), b.getPaddingBottom());
+            LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            l.setMargins(i == 0 ? 0 : dp(3), 0, i == t.length - 1 ? 0 : dp(3), 0);
+            tabs.addView(b, l);
+            b.setOnClickListener(v -> {
+                prefs.edit().putString("mode", mode).apply();
+                showHome();
+            });
+        }
+        box.addView(tabs, lp(10));
+    }
+
+    // ---------- 連絡先 ----------
+    private JSONArray contactList = new JSONArray();
+
+    private void showContacts() {
+        reset("連絡先");
+        addTabs();
+        final EditText q = edit("", "会社名・氏名・地域・電話番号で検索");
+        box.addView(q, lp(8));
+        final CheckBox mine = new CheckBox(this);
+        mine.setText("自分が登録した分だけ");
+        mine.setTextSize(14);
+        mine.setTextColor(INK);
+        box.addView(mine, lp(2));
+        final TextView status = tv("", 13, false, MUTED);
+        box.addView(status, lp(4));
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        box.addView(list, lp(4));
+        addMsg();
+        try {
+            String cached = prefs.getString("contacts", "");
+            if (!cached.isEmpty()) contactList = new JSONArray(cached);
+        } catch (Exception ignored) {
+        }
+        final Runnable render = () -> renderContacts(list, q.getText().toString(), mine.isChecked(), status);
+        q.addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence a, int b, int c, int d) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence a, int b, int c, int d) {
+            }
+
+            @Override
+            public void afterTextChanged(android.text.Editable e) {
+                render.run();
+            }
+        });
+        mine.setOnCheckedChangeListener((v, c) -> render.run());
+        render.run();
+        new Thread(() -> {
+            try {
+                JSONObject r = Api.post(base("contacts"));
+                final JSONArray a = r.optJSONArray("list");
+                if (a != null) {
+                    String at = new java.text.SimpleDateFormat("M/d HH:mm", java.util.Locale.JAPAN).format(new java.util.Date());
+                    prefs.edit().putString("contacts", a.toString()).putString("contactsAt", at).apply();
+                    runOnUiThread(() -> {
+                        contactList = a;
+                        render.run();
+                    });
+                    return;
+                }
+            } catch (Exception ignored) {
+            }
+            say("最新の一覧を取得できませんでした（スマホに保存済みの一覧を表示しています）", WARN);
+        }).start();
+    }
+
+    private static String norm(String s) {
+        return s == null ? "" : s.replaceAll("[\\s　\\-－ー‐()（）]", "").toLowerCase();
+    }
+
+    private void renderContacts(LinearLayout list, String query, boolean mineOnly, TextView status) {
+        list.removeAllViews();
+        String[] words = query.trim().isEmpty() ? new String[0] : query.trim().split("[\\s　]+");
+        String me = prefs.getString("name", "");
+        int hit = 0, shown = 0;
+        for (int i = 0; i < contactList.length(); i++) {
+            JSONObject c = contactList.optJSONObject(i);
+            if (c == null) continue;
+            if (mineOnly && !c.optString("by").equals(me)) continue;
+            String all = norm(c.optString("n") + c.optString("k") + c.optString("c") + c.optString("dp") + c.optString("t")
+                    + c.optString("tel") + c.optString("mb") + c.optString("ad") + c.optString("m") + c.optString("by"));
+            boolean ok = true;
+            for (String w : words) if (!all.contains(norm(w))) { ok = false; break; }
+            if (!ok) continue;
+            hit++;
+            if (shown >= 50) continue;
+            shown++;
+            list.addView(contactCard(c), lp(10));
+        }
+        String at = prefs.getString("contactsAt", "");
+        status.setText(hit + "件" + (hit > 50 ? "（先頭50件を表示。検索語を足して絞り込んでください）" : "")
+                + (at.isEmpty() ? "" : "　一覧の更新：" + at));
+    }
+
+    private View contactCard(final JSONObject c) {
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(12));
+        g.setColor(Color.WHITE);
+        v.setBackground(g);
+        v.setPadding(dp(14), dp(10), dp(14), dp(12));
+        String comp = c.optString("c");
+        if (!comp.isEmpty()) v.addView(tv(comp, 17, true, INK));
+        String who = (c.optString("n") + "　" + c.optString("dp") + "　" + c.optString("t")).trim().replaceAll("　+", "　");
+        if (!who.isEmpty()) v.addView(tv(who, 15, false, INK));
+        addAction(v, "電話", c.optString("tel"), "tel");
+        addAction(v, "携帯", c.optString("mb"), "tel");
+        if (!c.optString("fx").isEmpty()) v.addView(tv("FAX　" + c.optString("fx"), 14, false, MUTED), lp(4));
+        addAction(v, "メール", c.optString("em"), "mail");
+        String ad = (c.optString("zp").isEmpty() ? "" : "〒" + c.optString("zp") + " ") + c.optString("ad");
+        addAction(v, "住所", ad.trim(), "map");
+        if (!c.optString("m").isEmpty()) v.addView(tv("メモ：" + c.optString("m"), 13, false, MUTED), lp(6));
+        v.addView(tv("登録：" + c.optString("by") + "　" + c.optString("d") + (c.optString("sc").isEmpty() ? "" : "（" + c.optString("sc") + "）"), 12, false, MUTED), lp(6));
+        return v;
+    }
+
+    private void addAction(LinearLayout v, String label, final String value, final String kind) {
+        if (value == null || value.trim().isEmpty()) return;
+        TextView t = tv(label + "　" + value + ("map".equals(kind) ? "　（地図）" : ""), 16, true, ACCENT);
+        t.setPadding(0, dp(6), 0, dp(2));
+        t.setOnClickListener(x -> {
+            try {
+                Intent it;
+                if ("tel".equals(kind)) it = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + value.replaceAll("[^0-9+]", "")));
+                else if ("mail".equals(kind)) it = new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + value.trim()));
+                else it = new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(value.replaceAll("^〒[0-9\\-]+\\s*", ""))));
+                startActivity(it);
+            } catch (Exception e) {
+                say("開けるアプリが見つかりません", BAD);
+            }
+        });
+        v.addView(t);
+    }
+
     private void showHome() {
+        if (contacts()) {
+            showContacts();
+            return;
+        }
         final boolean jg = jogen();
         final boolean hk = hoken();
         reset(jg ? "上限管理表の登録" : hk ? "保険証等の登録" : "名刺登録");
-        LinearLayout tabs = new LinearLayout(this);
-        tabs.setOrientation(LinearLayout.HORIZONTAL);
-        Button tCard = btn("名刺", !jg && !hk);
-        Button tJogen = btn("上限管理表", jg);
-        Button tHoken = btn("保険証等", hk);
-        tCard.setTextSize(14);
-        tJogen.setTextSize(14);
-        tHoken.setTextSize(14);
-        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tl.setMargins(0, 0, dp(4), 0);
-        tabs.addView(tJogen, tl);
-        LinearLayout.LayoutParams tm = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tm.setMargins(dp(4), 0, dp(4), 0);
-        tabs.addView(tHoken, tm);
-        LinearLayout.LayoutParams tr = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tr.setMargins(dp(4), 0, 0, 0);
-        tabs.addView(tCard, tr);
-        box.addView(tabs, lp(10));
-        tHoken.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                prefs.edit().putString("mode", "hoken").apply();
-                showHome();
-            }
-        });
-        tCard.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                prefs.edit().putString("mode", "card").apply();
-                showHome();
-            }
-        });
-        tJogen.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                prefs.edit().putString("mode", "jogen").apply();
-                showHome();
-            }
-        });
+        addTabs();
         imageB64 = null;
         preview = null;
         imageBackB64 = null;
