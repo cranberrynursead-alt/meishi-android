@@ -103,6 +103,12 @@ public class MainActivity extends Activity {
     private String jmonth = "";
     private volatile boolean cancelWait;
     private boolean queued;
+    /** 戻るボタンの動き：0=ホーム（アプリを閉じる） 1=確認してホームへ 2=そのままホームへ 3=初回設定（アプリを閉じる） */
+    private int backMode;
+    /** 登録の送信中など、戻るボタンを受け付けない間 */
+    private boolean noBack;
+    /** 取り違えチェック・前回比較を済ませた利用者名 */
+    private String checkedName = "";
 
     private boolean jogen() {
         return "jogen".equals(prefs.getString("mode", "card"));
@@ -125,8 +131,41 @@ public class MainActivity extends Activity {
         box.setPadding(p, p, p, p);
         sv.addView(box, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         setContentView(sv);
+        if (b != null) {
+            patient = b.getString("patient", "");
+            jmonth = b.getString("jmonth", "");
+        }
         if (prefs.getString("name", "").isEmpty() || prefs.getString("token", "").isEmpty()) showSetup();
         else showHome();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putString("patient", patient);
+        out.putString("jmonth", jmonth);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (noBack) return;
+        if (backMode == 0 || backMode == 3) {
+            super.onBackPressed();
+            return;
+        }
+        if (backMode == 2) {
+            showHome();
+            return;
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setMessage("最初の画面に戻りますか？\n撮影した画像や入力中の内容は消えます。")
+                .setPositiveButton("最初に戻る", (d, w) -> {
+                    cancelWait = true;
+                    busy = false;
+                    showHome();
+                })
+                .setNegativeButton("このまま続ける", null)
+                .show();
     }
 
     private boolean updateAsked;
@@ -152,7 +191,7 @@ public class MainActivity extends Activity {
                         @Override
                         public void run() {
                             android.widget.Toast.makeText(MainActivity.this, "送信待ちの" + r[0] + "件を登録しました", android.widget.Toast.LENGTH_LONG).show();
-                            if (!busy && msg != null && pending == null && edits.isEmpty() && imageB64 == null) showHome();
+                            if (!busy && backMode == 0 && !contacts() && !jogen()) showHome();
                         }
                     });
                 }
@@ -338,6 +377,7 @@ public class MainActivity extends Activity {
     private void reset(String title) {
         box.removeAllViews();
         edits.clear();
+        backMode = 1;
         box.addView(tv(title, 22, true, INK));
         sv.scrollTo(0, 0);
     }
@@ -369,6 +409,7 @@ public class MainActivity extends Activity {
     // ---------- 初回設定 ----------
     private void showSetup() {
         reset("名刺登録の設定");
+        backMode = 3;
         LinearLayout c = card();
         label(c, "あなたの名前（登録者として台帳に記録されます）");
         final EditText name = edit(prefs.getString("name", ""), "例：山野");
@@ -458,6 +499,7 @@ public class MainActivity extends Activity {
 
     private void showContacts() {
         reset("連絡先");
+        backMode = 0;
         addTabs();
         final EditText q = edit("", "会社名・氏名・地域・電話番号で検索");
         box.addView(q, lp(8));
@@ -521,7 +563,9 @@ public class MainActivity extends Activity {
         list.removeAllViews();
         String[] words = query.trim().isEmpty() ? new String[0] : query.trim().split("[\\s　]+");
         String me = prefs.getString("name", "");
-        int hit = 0, shown = 0;
+        int hit = 0;
+        // 同じ会社・事業所の名刺は1枚のカードにまとめる
+        java.util.LinkedHashMap<String, java.util.ArrayList<JSONObject>> groups = new java.util.LinkedHashMap<>();
         for (int i = 0; i < contactList.length(); i++) {
             JSONObject c = contactList.optJSONObject(i);
             if (c == null) continue;
@@ -532,16 +576,27 @@ public class MainActivity extends Activity {
             for (String w : words) if (!all.contains(norm(w))) { ok = false; break; }
             if (!ok) continue;
             hit++;
-            if (shown >= 50) continue;
+            String key = norm(c.optString("c"));
+            if (key.isEmpty()) key = "#" + i;
+            java.util.ArrayList<JSONObject> g = groups.get(key);
+            if (g == null) {
+                g = new java.util.ArrayList<>();
+                groups.put(key, g);
+            }
+            g.add(c);
+        }
+        int shown = 0;
+        for (java.util.ArrayList<JSONObject> g : groups.values()) {
+            if (shown >= 50) break;
             shown++;
-            list.addView(contactCard(c), lp(10));
+            list.addView(contactCard(g), lp(10));
         }
         String at = prefs.getString("contactsAt", "");
-        status.setText(hit + "件" + (hit > 50 ? "（先頭50件を表示。検索語を足して絞り込んでください）" : "")
+        status.setText(hit + "件・" + groups.size() + "事業所" + (groups.size() > 50 ? "（先頭50事業所を表示。検索語を足して絞り込んでください）" : "")
                 + (at.isEmpty() ? "" : "　一覧の更新：" + at));
     }
 
-    private View contactCard(final JSONObject c) {
+    private View contactCard(java.util.ArrayList<JSONObject> group) {
         LinearLayout v = new LinearLayout(this);
         v.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable g = new GradientDrawable();
@@ -549,23 +604,37 @@ public class MainActivity extends Activity {
         g.setColor(Color.WHITE);
         v.setBackground(g);
         v.setPadding(dp(14), dp(10), dp(14), dp(12));
-        String comp = c.optString("c");
-        if (!comp.isEmpty()) v.addView(tv(comp, 17, true, INK));
-        String who = (c.optString("n") + "　" + c.optString("dp") + "　" + c.optString("t")).trim().replaceAll("　+", "　");
-        if (!who.isEmpty()) v.addView(tv(who, 15, false, INK));
-        addAction(v, "電話", c.optString("tel"), "tel");
-        addAction(v, "携帯", c.optString("mb"), "tel");
-        if (!c.optString("fx").isEmpty()) v.addView(tv("FAX　" + c.optString("fx"), 14, false, MUTED), lp(4));
-        addAction(v, "メール", c.optString("em"), "mail");
-        String ad = (c.optString("zp").isEmpty() ? "" : "〒" + c.optString("zp") + " ") + c.optString("ad");
-        addAction(v, "住所", ad.trim(), "map");
-        if (!c.optString("m").isEmpty()) v.addView(tv("メモ：" + c.optString("m"), 13, false, MUTED), lp(6));
-        v.addView(tv("登録：" + c.optString("by") + "　" + c.optString("d") + (c.optString("sc").isEmpty() ? "" : "（" + c.optString("sc") + "）"), 12, false, MUTED), lp(6));
+        String comp = group.get(0).optString("c");
+        if (!comp.isEmpty()) v.addView(tv(comp + (group.size() > 1 ? "（" + group.size() + "名）" : ""), 17, true, INK));
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        for (int i = 0; i < group.size(); i++) {
+            JSONObject c = group.get(i);
+            if (i > 0) {
+                View line = new View(this);
+                line.setBackgroundColor(0xFFE6E0E2);
+                LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+                ll.topMargin = dp(12);
+                ll.bottomMargin = dp(8);
+                v.addView(line, ll);
+            }
+            String who = (c.optString("n") + "　" + c.optString("dp") + "　" + c.optString("t")).trim().replaceAll("　+", "　");
+            if (!who.isEmpty()) v.addView(tv(who, 15, group.size() > 1, INK));
+            addAction(v, "電話", c.optString("tel"), "tel", seen);
+            addAction(v, "携帯", c.optString("mb"), "tel", seen);
+            if (!c.optString("fx").isEmpty() && seen.add("fax:" + norm(c.optString("fx")))) v.addView(tv("FAX　" + c.optString("fx"), 14, false, MUTED), lp(4));
+            addAction(v, "メール", c.optString("em"), "mail", seen);
+            String ad = (c.optString("zp").isEmpty() ? "" : "〒" + c.optString("zp") + " ") + c.optString("ad");
+            addAction(v, "住所", ad.trim(), "map", seen);
+            if (!c.optString("m").isEmpty()) v.addView(tv("メモ：" + c.optString("m"), 13, false, MUTED), lp(6));
+            v.addView(tv("登録：" + c.optString("by") + "　" + c.optString("d") + (c.optString("sc").isEmpty() ? "" : "（" + c.optString("sc") + "）"), 12, false, MUTED), lp(6));
+        }
         return v;
     }
 
-    private void addAction(LinearLayout v, String label, final String value, final String kind) {
+    /** 電話・メール・住所のボタン行。同じカード内で同じ番号・住所は1回だけ出す。 */
+    private void addAction(LinearLayout v, String label, final String value, final String kind, java.util.Set<String> seen) {
         if (value == null || value.trim().isEmpty()) return;
+        if (!seen.add(kind + ":" + norm(value))) return;
         String icon = "tel".equals(kind) ? "📞" : "mail".equals(kind) ? "✉️" : "🗺️";
         String hint = "tel".equals(kind) ? "電話する ›" : "mail".equals(kind) ? "メールを書く ›" : "地図・ナビ ›";
         LinearLayout row = new LinearLayout(this);
@@ -609,6 +678,7 @@ public class MainActivity extends Activity {
         final boolean jg = jogen();
         final boolean hk = hoken();
         reset(jg ? "上限管理表の登録" : hk ? "保険証等の登録" : "名刺登録");
+        backMode = 0;
         addTabs();
         imageB64 = null;
         preview = null;
@@ -719,6 +789,7 @@ public class MainActivity extends Activity {
     /** 使用者の変更：登録者の名前を空にして入れ直してもらう（合言葉はそのまま） */
     private void showChangeUser() {
         reset("使用者の変更");
+        backMode = 2;
         final String cur = prefs.getString("name", "");
         LinearLayout c = card();
         c.addView(tv("現在の使用者：" + cur, 17, true, INK));
@@ -862,7 +933,13 @@ public class MainActivity extends Activity {
 
     /** 撮影・選択した画像を受け取る。表面なら裏面の撮影を案内し、裏面なら読み取りに送る。 */
     private void prepare(byte[] raw) throws Exception {
+        if (jogen() && patient.isEmpty()) {
+            showHome();
+            say("利用者名を入力してから、もう一度撮影してください", BAD);
+            return;
+        }
         String b64 = encode(raw);
+        if (shootingBack && imageB64 == null) shootingBack = false;
         if (shootingBack) {
             shootingBack = false;
             imageBackB64 = b64;
@@ -1141,6 +1218,7 @@ public class MainActivity extends Activity {
         if (jg && !jmonth.isEmpty()) {
             try { d.put("month", jmonth); } catch (Exception ignored) { }
         }
+        checkedName = d.optString("patient", "");
         jHidden = new JSONObject();
         if (jg) {
             try {
@@ -1302,13 +1380,19 @@ public class MainActivity extends Activity {
                     say("氏名か会社名のどちらかは入力してください", BAD);
                     return;
                 }
+                d.put("rid", java.util.UUID.randomUUID().toString());
                 pending = d;
+                if ((jogen() || hoken()) && !norm(d.optString("patient")).equals(norm(checkedName)) && Api.online(this)) {
+                    recheck(d);
+                    return;
+                }
             }
             if (pending == null) return;
         } catch (Exception e) {
             return;
         }
         busy = true;
+        noBack = true;
         reset("登録中");
         addMsg();
         say("台帳に登録しています…", MUTED);
@@ -1320,6 +1404,7 @@ public class MainActivity extends Activity {
                 try {
                     JSONObject o = base(jogen() ? "jogenSave" : hoken() ? "hokenSave" : "save");
                     o.put("data", pending);
+                    o.put("rid", pending.optString("rid"));
                     o.put("image", imageB64);
                     if (imageBackB64 != null) o.put("imageBack", imageBackB64);
                     o.put("mime", "image/jpeg");
@@ -1338,6 +1423,7 @@ public class MainActivity extends Activity {
                     @Override
                     public void run() {
                         busy = false;
+                        noBack = false;
                         queued = wasQueued;
                         lastGreet = res.optString("greet", "");
                         if (res.optBoolean("ok")) showDone(pending);
@@ -1348,6 +1434,42 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    /** 確認画面で利用者名を直したとき、その名前で取り違えチェック・前回比較をやり直す */
+    private void recheck(final JSONObject d) {
+        busy = true;
+        noBack = true;
+        say("利用者名の変更を確認しています…", MUTED);
+        new Thread(() -> {
+            JSONObject r;
+            try {
+                JSONObject o = base(jogen() ? "jogenCheck" : "hokenCheck");
+                o.put("data", d);
+                r = Api.post(o);
+            } catch (Exception e) {
+                r = new JSONObject();
+            }
+            final JSONArray al = r.optBoolean("ok") ? r.optJSONArray("alerts") : null;
+            runOnUiThread(() -> {
+                busy = false;
+                noBack = false;
+                checkedName = d.optString("patient");
+                if (al == null || al.length() == 0) {
+                    save();
+                    return;
+                }
+                say("", MUTED);
+                StringBuilder sb = new StringBuilder("利用者名を「" + d.optString("patient") + "」に変更しました。次の点を確認してください。\n");
+                for (int i = 0; i < al.length(); i++) sb.append("\n・").append(al.optString(i));
+                new android.app.AlertDialog.Builder(MainActivity.this)
+                        .setTitle("登録前の確認")
+                        .setMessage(sb.toString())
+                        .setPositiveButton("このまま登録する", (x, w) -> save())
+                        .setNegativeButton("戻って直す", null)
+                        .show();
+            });
+        }).start();
+    }
+
     private void showDone(JSONObject d) {
         String who = d == null ? "" : jogen() ? (d.optString("patient") + "様　" + d.optString("month")).trim()
                 : hoken() ? (d.optString("patient") + "様　" + d.optString("htype")).trim()
@@ -1355,7 +1477,10 @@ public class MainActivity extends Activity {
         pending = null;
         final boolean q = queued;
         queued = false;
+        final boolean jgDone = jogen();
+        if (jgDone) patient = ""; // 次の利用者に前の名前を引き継がない
         reset(q ? "送信待ちにしました" : "登録しました");
+        backMode = 2;
         box.addView(tv(who, 17, false, INK), lp(10));
         final String gm = lastGreet;
         lastGreet = "";
@@ -1387,13 +1512,13 @@ public class MainActivity extends Activity {
             pl.setPadding(dp(12), dp(10), dp(12), dp(10));
             box.addView(pl, lp(12));
         }
-        Button next = btn("続けて撮影する", true);
+        Button next = btn(jgDone ? "次の利用者を登録する（利用者名の入力へ）" : "続けて撮影する", true);
         box.addView(next, lp(20));
         next.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 showHome();
-                openCamera();
+                if (!jgDone) openCamera();
             }
         });
         Button home = btn("終わる", false);
